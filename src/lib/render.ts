@@ -267,6 +267,17 @@ export function renderBack(
   cv.width = cv.height = full;
   const g = cv.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
+
+  // Your own finished back: just the picture, covering the card and its bleed, centred.
+  if (back.mode === 'picture') {
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, full, full);
+    if (image) {
+      const s = (Math.max(full / image.width, full / image.height)) * Math.max(1, back.pictureZoom);
+      g.drawImage(image, (full - image.width * s) / 2, (full - image.height * s) / 2, image.width * s, image.height * s);
+    }
+    return cv;
+  }
   const X = (u: number) => pad + u * sizePx; // card units to canvas px
 
   // Rim: fill everything (bleed included) with the rim colour, then the inner disc.

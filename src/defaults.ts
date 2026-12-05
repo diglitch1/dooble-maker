@@ -17,6 +17,8 @@ Each player gets one card face down, the rest form a pile in the middle. Flip. S
 export function simpleBack(): BackSettings {
   return {
     enabled: true,
+    mode: 'design',
+    pictureZoom: 1,
     bg: '#3b5bdb',
     accent: '#ffd43b',
     pattern: 'dots',
@@ -55,6 +57,7 @@ export function partyBack(current: BackSettings): BackSettings {
   return {
     ...current,
     enabled: true,
+    mode: 'design',
     bg: '#f2a7c3',
     accent: '#f7c3d7',
     pattern: 'none',

@@ -68,6 +68,10 @@ export type BackPattern = 'none' | 'dots' | 'stripes' | 'checker' | 'rings' | 's
 
 export interface BackSettings {
   enabled: boolean;
+  /** 'design': build the back here. 'picture': your own finished picture is the whole back. */
+  mode: 'design' | 'picture';
+  /** picture mode: 1 = card exactly covered, more = zoomed in */
+  pictureZoom: number;
   bg: string;
   accent: string;
   pattern: BackPattern;
