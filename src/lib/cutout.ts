@@ -220,3 +220,19 @@ export function alphaMask(img: RGBAImage, maxSize = 64): Mask {
   }
   return { w, h, data: out };
 }
+
+/** Grows a mask by `r` cells in every direction (for keeping a gap around a shape). */
+export function dilateMask(m: Mask, r: number): Mask {
+  const out = new Uint8Array(m.w * m.h);
+  for (let y = 0; y < m.h; y++)
+    for (let x = 0; x < m.w; x++) {
+      if (!m.data[y * m.w + x]) continue;
+      for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < m.w && yy < m.h && dx * dx + dy * dy <= r * r) out[yy * m.w + xx] = 1;
+        }
+    }
+  return { w: m.w, h: m.h, data: out };
+}

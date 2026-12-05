@@ -7,6 +7,16 @@ import type { Mask } from './cutout';
  */
 
 export type CardShape = 'circle' | 'square' | 'rounded';
+
+/** An area to keep free. With a mask, only the mask's ink inside the box is blocked. */
+export interface Zone {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  round?: boolean;
+  mask?: Mask;
+}
 export type RotationMode = 'none' | 'tilt' | 'free';
 
 export interface PackItem {
@@ -30,6 +40,8 @@ export interface PackOptions {
   variety: number;
   /** collision grid resolution across the card */
   grid?: number;
+  /** areas to keep free (card units), e.g. a title or a centre picture */
+  exclude?: Zone[];
 }
 
 export interface Placement {
@@ -102,11 +114,27 @@ class Grid {
   }
 }
 
-export function baseGrid(n: number, shape: CardShape, margin: number): Grid {
+export function baseGrid(n: number, shape: CardShape, margin: number, exclude: PackOptions['exclude'] = []): Grid {
   const g = new Grid(n);
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
-      if (!insideShape(shape, (i + 0.5) / n, (j + 0.5) / n, margin)) g.cells[j * n + i] = 1;
+      const x = (i + 0.5) / n;
+      const y = (j + 0.5) / n;
+      let blocked = !insideShape(shape, x, y, margin);
+      for (const r of exclude) {
+        if (blocked) break;
+        if (r.mask) {
+          if (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h) continue;
+          const mx = Math.min(r.mask.w - 1, Math.floor(((x - r.x) / r.w) * r.mask.w));
+          const my = Math.min(r.mask.h - 1, Math.floor(((y - r.y) / r.h) * r.mask.h));
+          blocked = r.mask.data[my * r.mask.w + mx] === 1;
+        } else if (r.round) {
+          const dx = (x - (r.x + r.w / 2)) / (r.w / 2);
+          const dy = (y - (r.y + r.h / 2)) / (r.h / 2);
+          blocked = dx * dx + dy * dy <= 1;
+        } else blocked = x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+      }
+      if (blocked) g.cells[j * n + i] = 1;
     }
   return g;
 }
@@ -193,7 +221,7 @@ function randomRotation(mode: RotationMode, rand: () => number): number {
 export function packCard(items: PackItem[], opts: PackOptions, rand: () => number, shuffle: <T>(a: T[]) => T[]): Placement[] {
   if (items.length === 0) return [];
   const n = opts.grid ?? (items.length > 9 ? 160 : 128);
-  const base = baseGrid(n, opts.shape, opts.margin);
+  const base = baseGrid(n, opts.shape, opts.margin, opts.exclude);
   const spacingCells = Math.max(1, Math.round(opts.spacing * n));
   const factors = sizeFactors(items.length, opts.variety, shuffle);
   const boxes = items.map((it, i) => baseBox(it, factors[i]));
@@ -202,7 +230,9 @@ export function packCard(items: PackItem[], opts: PackOptions, rand: () => numbe
   // First guess: ink filling ~55% of the usable area. Then binary-search the biggest
   // scale where everything fits (a few random attempts per scale).
   const ink = items.reduce((sum, it, i) => sum + boxes[i].w * boxes[i].h * Math.max(0.35, it.coverage), 0);
-  const guess = Math.sqrt((0.55 * shapeArea(opts.shape, opts.margin)) / ink);
+  let free = 0;
+  for (const c of base.cells) if (!c) free++;
+  const guess = Math.sqrt((0.55 * Math.max(free / (n * n), 0.02)) / ink);
   // Never let a picture be wider than the card.
   const widest = Math.max(...boxes.map((b) => Math.max(b.w, b.h)));
   const cap = 0.95 / widest;

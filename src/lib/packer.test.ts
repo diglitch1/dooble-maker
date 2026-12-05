@@ -60,6 +60,25 @@ describe('packCard', () => {
   });
 });
 
+describe('exclusion zones', () => {
+  it('keeps pictures out of excluded areas', () => {
+    const rand = mulberry32(5);
+    const items = [1, 1.5, 0.7, 1, 1, 1.2].map((a) => boxItem(a));
+    const zone = { x: 0.3, y: 0.3, w: 0.4, h: 0.4 };
+    const placed = packCard(items, { shape: 'circle', margin: 0.05, spacing: 0.01, rotation: 'free', variety: 0.3, exclude: [zone] }, rand, makeShuffle(rand));
+    expect(placed).toHaveLength(6);
+    // No picture (full rectangles here) may cover any point of the zone's inner part.
+    for (const p of placed)
+      for (const [x, y] of [[0.5, 0.5], [0.35, 0.35], [0.65, 0.35], [0.35, 0.65], [0.65, 0.65]]) {
+        const dx = x - p.cx;
+        const dy = y - p.cy;
+        const u = dx * Math.cos(p.rot) + dy * Math.sin(p.rot);
+        const v = -dx * Math.sin(p.rot) + dy * Math.cos(p.rot);
+        expect(Math.abs(u) < p.w / 2 && Math.abs(v) < p.h / 2).toBe(false);
+      }
+  });
+});
+
 describe('baseBox', () => {
   it('gives sparse and dense pictures similar ink at the same factor', () => {
     const dense = baseBox(boxItem(1, 0.9), 1);
