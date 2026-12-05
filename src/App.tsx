@@ -6,7 +6,8 @@ import type { PackTask } from './lib/pack.worker';
 import type { PackOptions, Placement } from './lib/packer';
 import { processKey, processSymbol, type Processed, type ProcessOptions } from './lib/process';
 import { renderBack, renderCover, renderRules, type CardLayout } from './lib/render';
-import { buildPdf, pdfPageCount, sheetOptions, type EncodedImage } from './lib/pdf';
+import type { EncodedImage } from './lib/pdf';
+import { pdfPageCount, sheetOptions } from './lib/sheets';
 import { sheetLayout, PAPERS } from './lib/paper';
 import { hashSeed, makeShuffle, mulberry32 } from './lib/rng';
 import { loadAsset, loadSettings, loadSymbols, saveAsset, saveSettings, saveSymbols } from './lib/storage';
@@ -296,6 +297,7 @@ export default function App() {
         if (settings.cover.rules) rules = { bytes: await canvasBytes(renderRules(w, h, settings.cover), 'image/jpeg', 0.92), kind: 'jpg' };
       }
       setExporting('Building PDF');
+      const { buildPdf } = await import('./lib/pdf');
       const bytes = await buildPdf({ cards: cards as CardLayout[], pictures: encoded, settings, back, cover, rules }, (d, t) =>
         setExporting(`Building PDF, sheet ${d}/${t}`),
       );
@@ -422,7 +424,7 @@ export default function App() {
           onNext={() => step(1)}
         />
       )}
-      <footer className="app__footer">Dobby Dooble. Free, open source, and nothing is uploaded anywhere.</footer>
+      <footer className="app__footer">Dobby Dooble. Free, and your pictures never leave this browser.</footer>
     </div>
   );
 }

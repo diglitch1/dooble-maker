@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Processed } from '../lib/process';
 import { drawFront, shapePath, type CardLayout } from '../lib/render';
 import { backSlot, sheetLayout } from '../lib/paper';
-import { sheetOptions } from '../lib/pdf';
+import { sheetOptions } from '../lib/sheets';
 import type { Settings } from '../types';
 import { CanvasView } from './CanvasView';
 

@@ -248,13 +248,11 @@ export function packCard(items: PackItem[], opts: PackOptions, rand: () => numbe
   let lo = 0;
   let hi = Math.min(cap, guess * 1.5);
   let placed: Placement[] | null = null;
-  let scale = 0;
   // Make sure some scale works at all.
   for (let s = Math.min(cap, guess); s > 1e-3 && !placed; s *= 0.8) {
     placed = attempt(s);
     if (placed) {
       lo = s;
-      scale = s;
     }
   }
   if (!placed) return [];
@@ -263,7 +261,7 @@ export function packCard(items: PackItem[], opts: PackOptions, rand: () => numbe
     const p = attempt(mid);
     if (p) {
       placed = p;
-      lo = scale = mid;
+      lo = mid;
     } else hi = mid;
   }
 

@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { DECK_OPTIONS, cardsAvailable } from '../lib/plane';
 import { PAPERS, sheetLayout, type PaperSize } from '../lib/paper';
-import { sheetOptions } from '../lib/pdf';
+import { sheetOptions } from '../lib/sheets';
 import { DEFAULT_RULES } from '../defaults';
 import { FONTS, type BackPattern, type FontKey, type Settings } from '../types';
 import { Color, Field, NumberInput, Segmented, Select, Slider, Toggle } from './ui';

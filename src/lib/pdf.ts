@@ -21,7 +21,8 @@ import {
   type PDFOperator,
 } from 'pdf-lib';
 import { ROUNDED_RADIUS, type CardShape } from './packer';
-import { backSlot, sheetLayout, type SheetOptions } from './paper';
+import { backSlot, sheetLayout } from './paper';
+import { sheetOptions } from './sheets';
 import type { CardLayout } from './render';
 import type { Settings } from '../types';
 
@@ -42,10 +43,6 @@ export interface PdfInput {
 
 const PT = 72 / 25.4;
 const KAPPA = 0.5522847498;
-
-export function sheetOptions(s: Settings): SheetOptions {
-  return { ...s.print, cardMm: s.front.cardMm };
-}
 
 function hexToRgb(hex: string) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -222,17 +219,6 @@ async function alignmentSheet(doc: PDFDocument, s: Settings, keepFront: boolean,
   backPage.drawText('Back of the alignment test', { x: 10 * PT, y: (H - 6) * PT, size: 8, font: bold, color: grey });
   if (!keepBack) doc.removePage(doc.getPages().indexOf(backPage));
   if (!keepFront) doc.removePage(doc.getPages().indexOf(frontPage));
-}
-
-export function pdfPageCount(s: Settings, cards: number): number {
-  const l = sheetLayout(sheetOptions(s));
-  const duplex = s.back.enabled;
-  const sheets = l.perSheet > 0 ? Math.ceil(cards / l.perSheet) : 0;
-  const perSheet = duplex ? (s.print.pages === 'all' ? 2 : 1) : 1;
-  let pages = sheets * perSheet;
-  if (s.cover.enabled) pages += duplex ? perSheet : s.cover.rules ? 2 : 1;
-  if (duplex && s.print.alignmentSheet) pages += perSheet;
-  return pages;
 }
 
 /**
