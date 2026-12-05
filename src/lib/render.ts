@@ -1,4 +1,5 @@
-import { ROUNDED_RADIUS, type CardShape, type Placement } from './packer';
+import { ROUNDED_RADIUS, type CardShape, type Placement, type Zone } from './packer';
+import type { Mask } from './cutout';
 import type { Processed } from './process';
 import { FONTS, type BackSettings, type CoverSettings, type FrontSettings } from '../types';
 import { mulberry32 } from './rng';
@@ -159,6 +160,94 @@ function drawPattern(g: CanvasRenderingContext2D, full: number, unit: number, ba
   }
 }
 
+export interface BackText {
+  text: string;
+  px: number;
+  /** centre, in card units */
+  y: number;
+  /** width in card units */
+  w: number;
+  color: string;
+  stroke: number;
+}
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+function measure(font: string, text: string): number {
+  measureCtx ??= document.createElement('canvas').getContext('2d')!;
+  measureCtx.font = font;
+  return measureCtx.measureText(text).width;
+}
+
+/** Title and subtitle lines of the back, sized to fit, in card units. */
+export function backText(back: BackSettings, shape: CardShape): BackText[] {
+  const fam = FONTS[back.font].css;
+  const maxW = shape === 'circle' ? 0.74 : 0.84;
+  const inner = back.rim ? 1 - 2 * back.rimWidth : 1;
+  const fit = (text: string, size: number) => {
+    // measure at 100 px, scale to card units
+    const w = measure(`700 100px ${fam}`, text) / 100;
+    const px = Math.min(size, (maxW * inner) / Math.max(w, 1e-6));
+    return { px, w: w * px };
+  };
+  const out: BackText[] = [];
+  const title = back.text.trim();
+  let y = 0.5 + back.textY;
+  if (title) {
+    const f = fit(title, back.textSize);
+    out.push({ text: title, px: f.px, w: f.w, y, color: back.textColor, stroke: back.textStroke ? back.textStrokeWidth : 0 });
+    y += f.px * 0.62;
+  }
+  const subSize = Math.max(0.035, back.textSize * 0.42);
+  for (const [t, color] of [
+    [back.subtitle.trim(), back.subtitleColor],
+    [back.subtitle2.trim(), back.subtitle2Color],
+  ] as const) {
+    if (!t) continue;
+    const f = fit(t, subSize);
+    y += f.px * 0.62;
+    out.push({ text: t, px: f.px, w: f.w, y, color, stroke: 0 });
+    y += f.px * 0.5;
+  }
+  return out;
+}
+
+/**
+ * Areas the edge pictures must avoid (card units): the centre picture, by its real
+ * outline when it has a cut-out mask (so pictures can tuck in around it), and the text.
+ */
+export function backExclusions(back: BackSettings, shape: CardShape, image: { aspect: number; mask: Mask | null } | null): Zone[] {
+  const zones: Zone[] = [];
+  if (image && !back.imageFill) {
+    const box = back.imageScale;
+    const w = image.aspect >= 1 ? box : box * image.aspect;
+    const h = image.aspect >= 1 ? box / image.aspect : box;
+    const cy = 0.5 + back.imageY;
+    if (image.mask) zones.push({ x: 0.5 - w / 2, y: cy - h / 2, w, h, mask: image.mask });
+    else zones.push({ x: 0.5 - w / 2 - 0.01, y: cy - h / 2 - 0.01, w: w + 0.02, h: h + 0.02 });
+  }
+  for (const t of backText(back, shape)) {
+    const pad = t.px * (0.12 + t.stroke);
+    zones.push({ x: 0.5 - t.w / 2 - pad, y: t.y - t.px * 0.5 - pad, w: t.w + 2 * pad, h: t.px + 2 * pad });
+  }
+  return zones;
+}
+
+function sparkle(g: CanvasRenderingContext2D, x: number, y: number, r: number) {
+  g.beginPath();
+  g.moveTo(x, y - r);
+  g.quadraticCurveTo(x, y, x + r, y);
+  g.quadraticCurveTo(x, y, x, y + r);
+  g.quadraticCurveTo(x, y, x - r, y);
+  g.quadraticCurveTo(x, y, x, y - r);
+  g.closePath();
+  g.fill();
+}
+
+export interface EdgeSymbols {
+  placements: Placement[];
+  pictures: Processed[];
+}
+
 /**
  * Card back as a square canvas covering the card plus bleed on each side.
  * `bleedFrac` = bleed / card size.
@@ -168,17 +257,63 @@ export function renderBack(
   bleedFrac: number,
   back: BackSettings,
   shape: CardShape,
-  image: CanvasImageSource & { width: number; height: number } | null,
+  image: (CanvasImageSource & { width: number; height: number }) | null,
   symbols: Processed[],
+  edge: EdgeSymbols | null = null,
 ): HTMLCanvasElement {
   const pad = Math.round(sizePx * bleedFrac);
   const full = sizePx + pad * 2;
   const cv = document.createElement('canvas');
   cv.width = cv.height = full;
   const g = cv.getContext('2d')!;
-  g.fillStyle = back.bg;
+  g.imageSmoothingQuality = 'high';
+  const X = (u: number) => pad + u * sizePx; // card units to canvas px
+
+  // Rim: fill everything (bleed included) with the rim colour, then the inner disc.
+  g.fillStyle = back.rim ? back.rimColor : back.bg;
   g.fillRect(0, 0, full, full);
+  g.save();
+  if (back.rim) {
+    const inset = back.rimWidth * sizePx;
+    shapePath(g, shape, pad + inset, pad + inset, sizePx - 2 * inset);
+    g.fillStyle = back.bg;
+    g.fill();
+    g.clip();
+  }
   drawPattern(g, full, sizePx, back, symbols);
+
+  const hasImage = !!image;
+  const cy = 0.5 + back.imageY;
+  if (hasImage && back.halo && !back.imageFill) {
+    g.save();
+    g.globalAlpha = 0.45;
+    g.fillStyle = back.haloColor;
+    g.beginPath();
+    g.arc(X(0.5), X(cy), back.imageScale * 0.62 * sizePx, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+
+  if (edge) drawPlacements(g, pad, pad, sizePx, edge.placements, (i) => edge.pictures[i]);
+
+  if (back.sparkles) {
+    const zones = backExclusions(back, shape, image ? { aspect: image.width / image.height, mask: null } : null);
+    const rand = mulberry32(777);
+    const inner = back.rim ? back.rimWidth : 0;
+    g.fillStyle = back.sparkleColor;
+    let placed = 0;
+    for (let t = 0; t < 400 && placed < 8; t++) {
+      const x = rand();
+      const y = rand();
+      const r = 0.018 + rand() * 0.022;
+      if (Math.hypot(x - 0.5, y - 0.5) > 0.5 - inner - r - 0.02 && shape === 'circle') continue;
+      if (x < inner + r || x > 1 - inner - r || y < inner + r || y > 1 - inner - r) continue;
+      if (zones.some((z) => x > z.x - r && x < z.x + z.w + r && y > z.y - r && y < z.y + z.h + r)) continue;
+      if (edge?.placements.some((p) => Math.hypot(x - p.cx, y - p.cy) < Math.max(p.w, p.h) * 0.6 + r)) continue;
+      sparkle(g, X(x), X(y), r * sizePx);
+      placed++;
+    }
+  }
 
   if (image) {
     const iw = image.width;
@@ -189,13 +324,14 @@ export function renderBack(
     } else {
       const box = sizePx * back.imageScale;
       const s = Math.min(box / iw, box / ih);
-      g.drawImage(image, (full - iw * s) / 2, (full - ih * s) / 2, iw * s, ih * s);
+      g.drawImage(image, X(0.5) - (iw * s) / 2, X(cy) - (ih * s) / 2, iw * s, ih * s);
     }
   }
+  g.restore();
 
   if (back.ring) {
     g.save();
-    const inset = sizePx * 0.06;
+    const inset = sizePx * (back.rim ? back.rimWidth + 0.03 : 0.06);
     shapePath(g, shape, pad + inset, pad + inset, sizePx - 2 * inset);
     g.lineWidth = sizePx * 0.018;
     g.strokeStyle = back.accent;
@@ -203,24 +339,20 @@ export function renderBack(
     g.restore();
   }
 
-  const text = back.text.trim();
-  if (text) {
-    g.save();
-    let fontPx = sizePx * back.textSize;
-    const fam = FONTS[back.font].css;
-    g.font = `700 ${fontPx}px ${fam}`;
-    const maxW = sizePx * (shape === 'circle' ? 0.7 : 0.8);
-    const w = g.measureText(text).width;
-    if (w > maxW) {
-      fontPx *= maxW / w;
-      g.font = `700 ${fontPx}px ${fam}`;
+  const fam = FONTS[back.font].css;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  for (const t of backText(back, shape)) {
+    const px = t.px * sizePx;
+    g.font = `700 ${px}px ${fam}`;
+    if (t.stroke > 0) {
+      g.lineJoin = 'round';
+      g.lineWidth = 2 * t.stroke * px;
+      g.strokeStyle = back.textStrokeColor;
+      g.strokeText(t.text, X(0.5), X(t.y));
     }
-    g.fillStyle = back.textColor;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    const y = back.textPos === 'top' ? pad + sizePx * 0.24 : back.textPos === 'bottom' ? pad + sizePx * 0.76 : full / 2;
-    g.fillText(text, full / 2, y);
-    g.restore();
+    g.fillStyle = t.color;
+    g.fillText(t.text, X(0.5), X(t.y));
   }
   return cv;
 }

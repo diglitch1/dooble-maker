@@ -1,4 +1,4 @@
-import type { Settings, SymbolSource } from './types';
+import type { BackSettings, Settings, SymbolSource } from './types';
 
 export const DEFAULT_RULES = `Every two cards share exactly one picture. Be the fastest to spot it and say it out loud.
 
@@ -13,6 +13,77 @@ Each round, every player gets one card in their hand. Flip at the same time. Spo
 
 THE POISONED GIFT
 Each player gets one card face down, the rest form a pile in the middle. Flip. Spot the match between another player's card and the middle card, call it, and put the middle card on their pile. Fewest cards wins.`;
+
+export function simpleBack(): BackSettings {
+  return {
+    enabled: true,
+    bg: '#3b5bdb',
+    accent: '#ffd43b',
+    pattern: 'dots',
+    rim: false,
+    rimColor: '#ffffff',
+    rimWidth: 0.07,
+    ring: true,
+    imageId: null,
+    imageScale: 0.5,
+    imageY: 0,
+    imageFill: false,
+    imageCutout: true,
+    halo: false,
+    haloColor: '#ffffff',
+    edgeSymbols: false,
+    edgeCount: 12,
+    sparkles: false,
+    sparkleColor: '#ffffff',
+    text: 'Dobby Dooble',
+    textColor: '#ffffff',
+    font: 'fredoka',
+    textSize: 0.13,
+    textY: 0,
+    textStroke: false,
+    textStrokeColor: '#ffffff',
+    textStrokeWidth: 0.12,
+    subtitle: '',
+    subtitleColor: '#ffffff',
+    subtitle2: '',
+    subtitle2Color: '#1a1d21',
+  };
+}
+
+/** The look of a personalised party deck: white rim, centre portrait, pictures around it. */
+export function partyBack(current: BackSettings): BackSettings {
+  return {
+    ...current,
+    enabled: true,
+    bg: '#f2a7c3',
+    accent: '#f7c3d7',
+    pattern: 'none',
+    rim: true,
+    rimColor: '#ffffff',
+    rimWidth: 0.07,
+    ring: false,
+    imageScale: 0.46,
+    imageY: -0.1,
+    imageFill: false,
+    halo: true,
+    haloColor: '#ffffff',
+    edgeSymbols: true,
+    edgeCount: 12,
+    sparkles: true,
+    sparkleColor: '#ffffff',
+    font: 'chunky',
+    textColor: '#111111',
+    textSize: 0.17,
+    textY: 0.14,
+    textStroke: true,
+    textStrokeColor: '#ffffff',
+    textStrokeWidth: 0.14,
+    subtitle: current.subtitle || 'ALL ABOUT',
+    subtitleColor: '#ffffff',
+    subtitle2: current.subtitle2 || 'YOUR NAME',
+    subtitle2Color: '#111111',
+  };
+}
 
 export function defaultSettings(): Settings {
   return {
@@ -35,21 +106,7 @@ export function defaultSettings(): Settings {
       sticker: 'none',
       stickerColor: '#ffffff',
     },
-    back: {
-      enabled: true,
-      bg: '#3b5bdb',
-      accent: '#ffd43b',
-      pattern: 'dots',
-      imageId: null,
-      imageScale: 0.5,
-      imageFill: false,
-      text: 'Dobby Dooble',
-      textColor: '#ffffff',
-      font: 'fredoka',
-      textSize: 0.13,
-      textPos: 'center',
-      ring: true,
-    },
+    back: simpleBack(),
     cover: {
       enabled: false,
       title: 'Dobby Dooble',
