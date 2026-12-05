@@ -4,6 +4,7 @@ import type { Settings, SymbolSource } from '../types';
  * Keeps the project between visits: pictures (as blobs) in IndexedDB, settings in
  * localStorage. Everything stays on this device.
  */
+// Storage names keep the project's first name so saved projects still load.
 const DB = 'dobby-dooble';
 const SETTINGS_KEY = 'dobby-dooble:settings';
 
