@@ -64,13 +64,21 @@ export default function App() {
     loadFonts().then(() => setFontsReady(true));
     (async () => {
       try {
-        setSymbols(await loadSymbols());
+        const saved = await loadSymbols();
+        // Keep anything dropped in while the saved project was still loading.
+        setSymbols((prev) => [...saved, ...prev.filter((p) => !saved.some((s) => s.id === p.id))]);
+        setLoaded(true);
+      } catch {
+        // Never save over a project we could not read.
+        setError('Could not open the saved project in this browser storage. Changes will not be saved this time.');
+        return;
+      }
+      try {
         const blob = await loadAsset(BACK_ASSET);
         if (blob) setBackImage(await createImageBitmap(blob));
       } catch {
-        /* first visit or storage blocked */
+        /* back picture missing or unreadable: just start without it */
       }
-      setLoaded(true);
     })();
   }, []);
 
@@ -126,20 +134,27 @@ export default function App() {
   // ---- plan the deck ---------------------------------------------------------
   const enabled = symbols.filter((s) => s.enabled);
   const pendingCount = enabled.filter((s) => proc.current.get(s.id)?.key !== processKey(s, procOpts)).length;
-  const ready = enabled.filter((s) => {
-    const e = proc.current.get(s.id);
-    return e?.result && e.key === processKey(s, procOpts);
-  });
-  const readyKey = ready.map((s) => proc.current.get(s.id)!.key + s.weight).join('|');
+  // Pictures that have never been processed yet (fresh imports). Re-processing ones keep
+  // their previous result on screen until the new one is ready, so the preview never blinks.
+  const fresh = enabled.filter((s) => !proc.current.has(s.id)).length;
+  const withResult = enabled.filter((s) => proc.current.get(s.id)?.result);
+  const withResultKey = withResult.map((s) => proc.current.get(s.id)!.key + s.weight).join('|');
   const { deck, front } = settings;
 
-  const plan = useMemo(() => {
-    if (pendingCount > 0 || ready.length === 0) return null;
+  const lastPlan = useRef<{ plan: ReturnType<typeof planDeck>; ready: SymbolSource[] } | null>(null);
+  const planState = useMemo(() => {
+    // While a batch of new pictures is coming in, keep showing the previous deck.
+    if (fresh > 0) return lastPlan.current;
+    if (withResult.length === 0) return null;
     const shuffle = makeShuffle(mulberry32(hashSeed(deck.seed, 7)));
-    const p = planDeck(deck.perCard, ready.length, deck.maxCards, shuffle);
-    return p.cards.length >= 2 ? p : null;
+    const p = planDeck(deck.perCard, withResult.length, deck.maxCards, shuffle);
+    return p.cards.length >= 2 ? { plan: p, ready: withResult } : null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [readyKey, pendingCount, deck.perCard, deck.maxCards, deck.seed]);
+  }, [withResultKey, fresh > 0, deck.perCard, deck.maxCards, deck.seed]);
+  lastPlan.current = planState;
+  const plan = planState?.plan ?? null;
+  const ready = planState?.ready ?? withResult;
+  const readyKey = ready.map((s) => (proc.current.get(s.id)?.key ?? '') + s.weight).join('|');
 
   const packOpts: PackOptions = useMemo(
     () => ({
@@ -156,32 +171,38 @@ export default function App() {
     if (!plan) return [];
     return plan.cards.map((symIdx, i) => {
       const items = symIdx.map((k) => {
-        const r = proc.current.get(ready[k].id)!.result!;
+        const r = proc.current.get(ready[k].id)?.result;
+        if (!r) return { mask: { w: 1, h: 1, data: new Uint8Array(1) }, aspect: 1, coverage: 1, weight: 1 };
         return { mask: r.mask, aspect: r.aspect, coverage: r.coverage, weight: ready[k].weight };
       });
       const salt = settings.cardSalt[i] ?? 0;
       const seed = hashSeed(deck.seed, i, salt);
-      const key = JSON.stringify([symIdx.map((k) => proc.current.get(ready[k].id)!.key + ready[k].weight), packOpts, seed]);
+      const key = JSON.stringify([symIdx.map((k) => (proc.current.get(ready[k].id)?.key ?? '') + ready[k].weight), packOpts, seed]);
       return { key, items, seed, opts: packOpts };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plan, packOpts, settings.cardSalt, deck.seed]);
+  }, [plan, readyKey, packOpts, settings.cardSalt, deck.seed]);
 
   const collageTask: PackTask | null = useMemo(() => {
     if (!settings.cover.enabled || !settings.cover.collage || ready.length === 0) return null;
-    const pick = ready.slice(0, 24);
+    const pick = ready.filter((s) => proc.current.get(s.id)?.result).slice(0, 24);
     const items = pick.map((s) => {
       const r = proc.current.get(s.id)!.result!;
       return { mask: r.mask, aspect: r.aspect, coverage: r.coverage, weight: s.weight };
     });
     const opts: PackOptions = { shape: 'circle', margin: 0.03, spacing: 0.01, rotation: deck.rotation, variety: 0.35, grid: 200 };
-    return { key: 'cover:' + JSON.stringify([pick.map((s) => proc.current.get(s.id)!.key), opts, deck.seed]), items, seed: deck.seed, opts };
+    return { key: 'cover:' + JSON.stringify([pick.map((s) => proc.current.get(s.id)!.key + s.weight), opts, deck.seed]), items, seed: deck.seed, opts };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.cover.enabled, settings.cover.collage, readyKey, deck.rotation, deck.seed]);
 
   // ---- pack in the worker, only what is not cached ---------------------------
   useEffect(() => {
     const all = collageTask ? [...tasks, collageTask] : tasks;
+    // Keep the cache bounded: drop layouts no current card uses.
+    if (layouts.current.size > 600) {
+      const keep = new Set(all.map((t) => t.key));
+      for (const k of [...layouts.current.keys()]) if (!keep.has(k)) layouts.current.delete(k);
+    }
     const missing = all.filter((t) => !layouts.current.has(t.key));
     if (!missing.length) return;
     const t = setTimeout(() => {
@@ -195,11 +216,6 @@ export default function App() {
     return () => clearTimeout(t);
   }, [tasks, collageTask, rerender]);
 
-  // Keep the layout cache from growing forever.
-  useEffect(() => {
-    if (layouts.current.size > 2000) layouts.current.clear();
-  }, [tasks]);
-
   const cards: (CardLayout | null)[] = plan
     ? plan.cards.map((symbols, i) => {
         const pl = layouts.current.get(tasks[i]?.key);
@@ -208,7 +224,8 @@ export default function App() {
     : [];
   const pictures: (Processed | undefined)[] = ready.map((s) => proc.current.get(s.id)?.result);
   const packed = cards.filter(Boolean).length;
-  const allPacked = plan != null && packed === plan.cards.length;
+  const collageReady = !collageTask || layouts.current.has(collageTask.key);
+  const allPacked = plan != null && packed === plan.cards.length && collageReady && pendingCount === 0;
   const verified = useMemo(() => (plan ? findBadPair(plan.cards) === null : false), [plan]);
   const usedIds = useMemo(() => new Set(plan ? plan.cards.flat().map((k) => ready[k]?.id) : []), [plan, readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -222,7 +239,7 @@ export default function App() {
     [settings.back, front.shape, backImage, usedPictures, fontsReady],
   );
   const collage = collageTask ? layouts.current.get(collageTask.key) ?? null : null;
-  const collagePictures = useMemo(() => ready.slice(0, 24).map((s) => proc.current.get(s.id)!.result!), [readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const collagePictures = useMemo(() => ready.map((s) => proc.current.get(s.id)?.result).filter(Boolean).slice(0, 24) as Processed[], [readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const coverInfo = { cards: plan?.cards.length ?? 0, perCard: deck.perCard, collage, collagePictures };
   const coverPreview = useMemo(() => {
     if (!settings.cover.enabled || !fontsReady) return null;
@@ -387,7 +404,14 @@ export default function App() {
                 </a>
               )}
               <button type="button" className="btn btn--primary" disabled={!allPacked || !!exporting || layout.perSheet === 0} onClick={exportPdf}>
-                {exporting ?? (plan && !allPacked ? `Arranging cards ${packed}/${plan.cards.length}` : 'Download PDF')}
+                {exporting ??
+                  (!plan || allPacked
+                    ? 'Download PDF'
+                    : pendingCount > 0
+                      ? `Updating pictures, ${pendingCount} left`
+                      : packed < plan.cards.length
+                        ? `Arranging cards ${packed}/${plan.cards.length}`
+                        : 'Arranging cover')}
               </button>
             </div>
           </div>
@@ -412,6 +436,7 @@ export default function App() {
 
       {editSymbol && (
         <PictureEditor
+          key={editSymbol.id}
           symbol={editSymbol}
           entry={proc.current.get(editSymbol.id)}
           onChange={(next) => setSymbols((p) => p.map((s) => (s.id === next.id ? next : s)))}
