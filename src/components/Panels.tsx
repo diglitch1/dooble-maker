@@ -149,11 +149,13 @@ export function BackPanel({
   update,
   hasImage,
   onImage,
+  onPreset,
 }: {
   s: Settings['back'];
   update: Update<'back'>;
   hasImage: boolean;
   onImage: (file: File | null) => void;
+  onPreset: (preset: 'simple' | 'party') => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const patterns: { value: BackPattern; label: string }[] = [
@@ -163,23 +165,50 @@ export function BackPanel({
     { value: 'checker', label: 'Checker' },
     { value: 'rings', label: 'Rings' },
     { value: 'sunburst', label: 'Sunburst' },
-    { value: 'symbols', label: 'Your pictures' },
+    { value: 'symbols', label: 'Your pictures, tiled' },
   ];
+  const pct = (v: number) => `${Math.round(v * 100)} %`;
   return (
     <>
       <Toggle label="Print a back side" hint="Adds a back page after every sheet, for double-sided printing." checked={s.enabled} onChange={(v) => update({ enabled: v })} />
       {s.enabled && (
         <>
-          <div className="row">
-            <Color label="Background" value={s.bg} onChange={(v) => update({ bg: v })} />
-            <Color label="Pattern" value={s.accent} onChange={(v) => update({ accent: v })} />
-          </div>
-          <Select label="Pattern" value={s.pattern} options={patterns} onChange={(v) => update({ pattern: v })} />
-          <Toggle label="Inner ring" checked={s.ring} onChange={(v) => update({ ring: v })} />
-          <Field label="Picture or logo">
+          <Field label="Start from a style" hint="Sets colours and layout. Your texts and picture stay.">
+            <div className="row">
+              <button type="button" className="btn" onClick={() => onPreset('simple')}>
+                Simple
+              </button>
+              <button type="button" className="btn" onClick={() => onPreset('party')}>
+                Party (portrait in the middle)
+              </button>
+            </div>
+          </Field>
+
+          <details className="sub" open>
+            <summary>Colours and frame</summary>
+            <div className="row">
+              <Color label="Background" value={s.bg} onChange={(v) => update({ bg: v })} />
+              <Color label="Accent" value={s.accent} onChange={(v) => update({ accent: v })} />
+            </div>
+            <Select label="Pattern" value={s.pattern} options={patterns} onChange={(v) => update({ pattern: v })} />
+            <Toggle label="Frame around the edge" checked={s.rim} onChange={(v) => update({ rim: v })} />
+            {s.rim && (
+              <div className="row">
+                <Color label="Frame colour" value={s.rimColor} onChange={(v) => update({ rimColor: v })} />
+                <div className="grow">
+                  <Slider label="Width" value={s.rimWidth} min={0.02} max={0.15} step={0.005} format={pct} onChange={(v) => update({ rimWidth: v })} />
+                </div>
+              </div>
+            )}
+            <Toggle label="Thin accent ring" checked={s.ring} onChange={(v) => update({ ring: v })} />
+          </details>
+
+          <details className="sub" open>
+            <summary>Centre picture</summary>
+            <p className="field__hint">Optional. For example a drawn portrait you made separately.</p>
             <div className="row">
               <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
-                {hasImage ? 'Replace picture' : 'Upload picture'}
+                {hasImage ? 'Replace picture' : 'Add picture'}
               </button>
               {hasImage && (
                 <button type="button" className="link" onClick={() => onImage(null)}>
@@ -198,37 +227,70 @@ export function BackPanel({
                 e.target.value = '';
               }}
             />
-          </Field>
-          {hasImage && (
-            <>
-              <Toggle label="Fill the whole back" checked={s.imageFill} onChange={(v) => update({ imageFill: v })} />
-              {!s.imageFill && (
-                <Slider label="Picture size" value={s.imageScale} min={0.1} max={1} step={0.05} format={(v) => `${Math.round(v * 100)} %`} onChange={(v) => update({ imageScale: v })} />
-              )}
-            </>
-          )}
-          <Field label="Text">
-            <input type="text" value={s.text} maxLength={40} placeholder="e.g. the name of your deck" onChange={(e) => update({ text: e.target.value })} />
-          </Field>
-          {s.text.trim() && (
-            <>
-              <div className="row">
-                <Color label="Text colour" value={s.textColor} onChange={(v) => update({ textColor: v })} />
+            {hasImage && (
+              <>
+                <Toggle label="Fill the whole back" checked={s.imageFill} onChange={(v) => update({ imageFill: v })} />
+                {!s.imageFill && (
+                  <>
+                    <Toggle label="Remove its background" checked={s.imageCutout} onChange={(v) => update({ imageCutout: v })} />
+                    <Slider label="Size" value={s.imageScale} min={0.1} max={0.9} step={0.01} format={pct} onChange={(v) => update({ imageScale: v })} />
+                    <Slider label="Height" hint="Move it up or down." value={s.imageY} min={-0.35} max={0.35} step={0.01} format={(v) => (v === 0 ? 'middle' : v < 0 ? `up ${pct(-v)}` : `down ${pct(v)}`)} onChange={(v) => update({ imageY: v })} />
+                    <Toggle label="Soft circle behind it" checked={s.halo} onChange={(v) => update({ halo: v })} />
+                    {s.halo && <Color label="Circle colour" value={s.haloColor} onChange={(v) => update({ haloColor: v })} />}
+                  </>
+                )}
+              </>
+            )}
+          </details>
+
+          <details className="sub" open>
+            <summary>Decorations</summary>
+            <Toggle
+              label="Your pictures around the edge"
+              hint="Packed into the space the centre picture and text leave free."
+              checked={s.edgeSymbols}
+              onChange={(v) => update({ edgeSymbols: v })}
+            />
+            {s.edgeSymbols && <Slider label="How many" value={s.edgeCount} min={3} max={20} onChange={(v) => update({ edgeCount: v })} />}
+            <Toggle label="Sparkles" checked={s.sparkles} onChange={(v) => update({ sparkles: v })} />
+            {s.sparkles && <Color label="Sparkle colour" value={s.sparkleColor} onChange={(v) => update({ sparkleColor: v })} />}
+          </details>
+
+          <details className="sub" open>
+            <summary>Text</summary>
+            <Field label="Title">
+              <input type="text" value={s.text} maxLength={40} placeholder="e.g. the name of your deck" onChange={(e) => update({ text: e.target.value })} />
+            </Field>
+            <div className="row">
+              <Color label="Colour" value={s.textColor} onChange={(v) => update({ textColor: v })} />
+              <div className="grow">
                 <Select label="Font" value={s.font} options={fontOptions} onChange={(v) => update({ font: v })} />
               </div>
-              <Slider label="Text size" value={s.textSize} min={0.05} max={0.3} step={0.01} format={(v) => `${Math.round(v * 100)} %`} onChange={(v) => update({ textSize: v })} />
-              <Segmented
-                label="Text position"
-                value={s.textPos}
-                options={[
-                  { value: 'top', label: 'Top' },
-                  { value: 'center', label: 'Middle' },
-                  { value: 'bottom', label: 'Bottom' },
-                ]}
-                onChange={(v) => update({ textPos: v })}
-              />
-            </>
-          )}
+            </div>
+            <Slider label="Title size" value={s.textSize} min={0.05} max={0.3} step={0.005} format={pct} onChange={(v) => update({ textSize: v })} />
+            <Slider label="Text height" value={s.textY} min={-0.4} max={0.4} step={0.01} format={(v) => (v === 0 ? 'middle' : v < 0 ? `up ${pct(-v)}` : `down ${pct(v)}`)} onChange={(v) => update({ textY: v })} />
+            <Toggle label="Outline around the title" checked={s.textStroke} onChange={(v) => update({ textStroke: v })} />
+            {s.textStroke && (
+              <div className="row">
+                <Color label="Outline colour" value={s.textStrokeColor} onChange={(v) => update({ textStrokeColor: v })} />
+                <div className="grow">
+                  <Slider label="Thickness" value={s.textStrokeWidth} min={0.03} max={0.3} step={0.01} format={pct} onChange={(v) => update({ textStrokeWidth: v })} />
+                </div>
+              </div>
+            )}
+            <Field label="Subtitle, line 1">
+              <div className="row">
+                <input className="grow" type="text" value={s.subtitle} maxLength={40} placeholder="e.g. ALL ABOUT" onChange={(e) => update({ subtitle: e.target.value })} />
+                <Color label="" value={s.subtitleColor} onChange={(v) => update({ subtitleColor: v })} />
+              </div>
+            </Field>
+            <Field label="Subtitle, line 2">
+              <div className="row">
+                <input className="grow" type="text" value={s.subtitle2} maxLength={40} placeholder="e.g. a name" onChange={(e) => update({ subtitle2: e.target.value })} />
+                <Color label="" value={s.subtitle2Color} onChange={(v) => update({ subtitle2Color: v })} />
+              </div>
+            </Field>
+          </details>
         </>
       )}
     </>

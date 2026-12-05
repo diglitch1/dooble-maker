@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { mergeSettings, newImageSymbol, newTextSymbol } from './defaults';
+import { mergeSettings, newImageSymbol, newTextSymbol, partyBack, simpleBack } from './defaults';
 import { findBadPair, planDeck } from './lib/plane';
 import { PackClient } from './lib/packClient';
 import type { PackTask } from './lib/pack.worker';
 import type { PackOptions, Placement } from './lib/packer';
 import { processKey, processSymbol, type Processed, type ProcessOptions } from './lib/process';
-import { renderBack, renderCover, renderRules, type CardLayout } from './lib/render';
+import { dilateMask, type Mask } from './lib/cutout';
+import { backExclusions, renderBack, renderCover, renderRules, type CardLayout, type EdgeSymbols } from './lib/render';
 import type { EncodedImage } from './lib/pdf';
 import { pdfPageCount, sheetOptions } from './lib/sheets';
 import { sheetLayout, PAPERS } from './lib/paper';
@@ -47,7 +48,9 @@ export default function App() {
   const [loaded, setLoaded] = useState(false);
   const [fontsReady, setFontsReady] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  const [backImage, setBackImage] = useState<ImageBitmap | null>(null);
+  const [backBlob, setBackBlob] = useState<Blob | null>(null);
+  const [backImage, setBackImage] = useState<HTMLCanvasElement | ImageBitmap | null>(null);
+  const [backMask, setBackMask] = useState<Mask | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -75,7 +78,7 @@ export default function App() {
       }
       try {
         const blob = await loadAsset(BACK_ASSET);
-        if (blob) setBackImage(await createImageBitmap(blob));
+        if (blob) setBackBlob(blob);
       } catch {
         /* back picture missing or unreadable: just start without it */
       }
@@ -92,6 +95,38 @@ export default function App() {
     const t = setTimeout(() => saveSettings(settings), 300);
     return () => clearTimeout(t);
   }, [settings]);
+
+  // ---- centre picture of the back: cut out, or used as is ---------------------
+  const backCutout = settings.back.imageCutout && !settings.back.imageFill;
+  useEffect(() => {
+    if (!backBlob) {
+      setBackImage(null);
+      setBackMask(null);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        let img: HTMLCanvasElement | ImageBitmap;
+        let mask: Mask | null = null;
+        if (backCutout) {
+          const src = { ...newImageSymbol(new File([backBlob], 'back')), id: 'back' };
+          const r = await processSymbol(src, { sticker: 'none', stickerColor: '#ffffff' });
+          img = r.canvas;
+          mask = dilateMask(r.mask, 2);
+        } else img = await createImageBitmap(backBlob);
+        if (!cancelled) {
+          setBackImage(img);
+          setBackMask(mask);
+        }
+      } catch {
+        if (!cancelled) setError('That back picture could not be read.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [backBlob, backCutout]);
 
   // ---- process pictures (one at a time, the one being edited first) ----------
   const procOpts: ProcessOptions = useMemo(
@@ -195,9 +230,33 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.cover.enabled, settings.cover.collage, readyKey, deck.rotation, deck.seed]);
 
+  const { back } = settings;
+  const edgeTask: PackTask | null = useMemo(() => {
+    if (!back.enabled || !back.edgeSymbols || !plan || !fontsReady) return null;
+    const used = [...new Set(plan.cards.flat())].map((k) => ready[k]).filter((s) => proc.current.get(s.id)?.result);
+    const pick = makeShuffle(mulberry32(hashSeed(deck.seed, 99)))(used).slice(0, back.edgeCount);
+    if (!pick.length) return null;
+    const items = pick.map((s) => {
+      const r = proc.current.get(s.id)!.result!;
+      return { mask: r.mask, aspect: r.aspect, coverage: r.coverage, weight: s.weight };
+    });
+    const centre = backBlob && backImage ? { aspect: backImage.width / backImage.height, mask: backMask } : null;
+    const opts: PackOptions = {
+      shape: front.shape,
+      margin: (back.rim ? back.rimWidth : 0) + 0.03,
+      spacing: 0.018,
+      rotation: deck.rotation,
+      variety: 0.35,
+      grid: 160,
+      exclude: backExclusions(back, front.shape, centre),
+    };
+    return { key: 'edge:' + JSON.stringify([pick.map((s) => proc.current.get(s.id)!.key + s.weight), opts, deck.seed]), items, seed: hashSeed(deck.seed, 98), opts, ids: pick.map((s) => s.id) } as PackTask & { ids: string[] };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [back, plan, readyKey, front.shape, deck.rotation, deck.seed, backImage, backMask, backBlob, fontsReady]);
+
   // ---- pack in the worker, only what is not cached ---------------------------
   useEffect(() => {
-    const all = collageTask ? [...tasks, collageTask] : tasks;
+    const all = [...tasks, ...(collageTask ? [collageTask] : []), ...(edgeTask ? [edgeTask] : [])];
     // Keep the cache bounded: drop layouts no current card uses.
     if (layouts.current.size > 600) {
       const keep = new Set(all.map((t) => t.key));
@@ -214,7 +273,7 @@ export default function App() {
         .catch((e) => setError(e.message));
     }, 150);
     return () => clearTimeout(t);
-  }, [tasks, collageTask, rerender]);
+  }, [tasks, collageTask, edgeTask, rerender]);
 
   const cards: (CardLayout | null)[] = plan
     ? plan.cards.map((symbols, i) => {
@@ -225,7 +284,8 @@ export default function App() {
   const pictures: (Processed | undefined)[] = ready.map((s) => proc.current.get(s.id)?.result);
   const packed = cards.filter(Boolean).length;
   const collageReady = !collageTask || layouts.current.has(collageTask.key);
-  const allPacked = plan != null && packed === plan.cards.length && collageReady && pendingCount === 0;
+  const edgeReady = !edgeTask || layouts.current.has(edgeTask.key);
+  const allPacked = plan != null && packed === plan.cards.length && collageReady && edgeReady && pendingCount === 0;
   const verified = useMemo(() => (plan ? findBadPair(plan.cards) === null : false), [plan]);
   const usedIds = useMemo(() => new Set(plan ? plan.cards.flat().map((k) => ready[k]?.id) : []), [plan, readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -234,9 +294,15 @@ export default function App() {
     () => [...usedIds].map((id) => proc.current.get(id)?.result).filter(Boolean) as Processed[],
     [usedIds],
   );
+  const edgePlacements = edgeTask ? layouts.current.get(edgeTask.key) ?? null : null;
+  const edge: EdgeSymbols | null = useMemo(() => {
+    if (!edgeTask || !edgePlacements) return null;
+    const ids = (edgeTask as PackTask & { ids: string[] }).ids;
+    return { placements: edgePlacements, pictures: ids.map((id) => proc.current.get(id)!.result!) };
+  }, [edgeTask, edgePlacements]);
   const backPreview = useMemo(
-    () => (settings.back.enabled && fontsReady ? renderBack(420, 0, settings.back, front.shape, backImage, usedPictures) : null),
-    [settings.back, front.shape, backImage, usedPictures, fontsReady],
+    () => (settings.back.enabled && fontsReady ? renderBack(420, 0, settings.back, front.shape, backBlob ? backImage : null, usedPictures, edge) : null),
+    [settings.back, front.shape, backImage, backBlob, usedPictures, fontsReady, edge],
   );
   const collage = collageTask ? layouts.current.get(collageTask.key) ?? null : null;
   const collagePictures = useMemo(() => ready.map((s) => proc.current.get(s.id)?.result).filter(Boolean).slice(0, 24) as Processed[], [readyKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -270,12 +336,19 @@ export default function App() {
 
   const setBack = async (file: File | null) => {
     try {
-      setBackImage(file ? await createImageBitmap(file) : null);
+      if (file) await createImageBitmap(file); // validate before keeping it
+      setBackBlob(file);
       await saveAsset(BACK_ASSET, file);
     } catch {
       setError('That back picture could not be read.');
     }
   };
+
+  const applyBackPreset = (preset: 'simple' | 'party') =>
+    setSettings((st) => {
+      const keep = { text: st.back.text, subtitle: st.back.subtitle, subtitle2: st.back.subtitle2, enabled: true };
+      return { ...st, back: preset === 'party' ? partyBack(st.back) : { ...simpleBack(), ...keep } };
+    });
 
   const reshuffle = (i: number) => setSettings((s) => ({ ...s, cardSalt: { ...s.cardSalt, [i]: (s.cardSalt[i] ?? 0) + 1 } }));
 
@@ -301,7 +374,7 @@ export default function App() {
       let back: EncodedImage | null = null;
       if (settings.back.enabled) {
         const px = Math.round((front.cardMm / 25.4) * 300);
-        const cv = renderBack(px, print.bleedMm / front.cardMm, settings.back, front.shape, backImage, usedPictures);
+        const cv = renderBack(px, print.bleedMm / front.cardMm, settings.back, front.shape, backBlob ? backImage : null, usedPictures, edge);
         back = { bytes: await canvasBytes(cv, 'image/jpeg', 0.92), kind: 'jpg' };
       }
       let cover: EncodedImage | null = null;
@@ -368,7 +441,7 @@ export default function App() {
             <FrontPanel s={front} update={update('front')} />
           </Section>
           <Section title="4. Card back" hint={settings.back.enabled ? 'on' : 'off'}>
-            <BackPanel s={settings.back} update={update('back')} hasImage={!!backImage} onImage={setBack} />
+            <BackPanel s={settings.back} update={update('back')} hasImage={!!backBlob} onImage={setBack} onPreset={applyBackPreset} />
           </Section>
           <Section title="5. Cover" hint={settings.cover.enabled ? 'on' : 'off'}>
             <CoverPanel s={settings.cover} update={update('cover')} />
