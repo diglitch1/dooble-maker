@@ -97,7 +97,7 @@ export default function App() {
   }, [settings]);
 
   // ---- centre picture of the back: cut out, or used as is ---------------------
-  const backCutout = settings.back.imageCutout && !settings.back.imageFill;
+  const backCutout = settings.back.mode === 'design' && settings.back.imageCutout && !settings.back.imageFill;
   useEffect(() => {
     if (!backBlob) {
       setBackImage(null);
@@ -232,7 +232,7 @@ export default function App() {
 
   const { back } = settings;
   const edgeTask: PackTask | null = useMemo(() => {
-    if (!back.enabled || !back.edgeSymbols || !plan || !fontsReady) return null;
+    if (!back.enabled || back.mode !== 'design' || !back.edgeSymbols || !plan || !fontsReady) return null;
     const used = [...new Set(plan.cards.flat())].map((k) => ready[k]).filter((s) => proc.current.get(s.id)?.result);
     const pick = makeShuffle(mulberry32(hashSeed(deck.seed, 99)))(used).slice(0, back.edgeCount);
     if (!pick.length) return null;

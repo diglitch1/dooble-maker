@@ -173,6 +173,49 @@ export function BackPanel({
       <Toggle label="Print a back side" hint="Adds a back page after every sheet, for double-sided printing." checked={s.enabled} onChange={(v) => update({ enabled: v })} />
       {s.enabled && (
         <>
+          <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) onImage(f);
+                e.target.value = '';
+              }}
+            />
+          <Segmented
+            label="Back"
+            value={s.mode}
+            options={[
+              { value: 'design', label: 'Design it here' },
+              { value: 'picture', label: 'Use my own picture' },
+            ]}
+            onChange={(v) => update({ mode: v })}
+          />
+          {s.mode === 'picture' && (
+            <>
+              <p className="field__hint">
+                Your picture is the whole back, nothing is drawn on top. Use a square picture: the card is cut to its shape, so
+                the corners and a thin edge (the bleed) get cut off.
+              </p>
+              <div className="row">
+                <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
+                  {hasImage ? 'Replace picture' : 'Add picture'}
+                </button>
+                {hasImage && (
+                  <button type="button" className="link" onClick={() => onImage(null)}>
+                    Remove
+                  </button>
+                )}
+              </div>
+              {hasImage && (
+                <Slider label="Zoom" value={s.pictureZoom} min={1} max={1.5} step={0.01} format={pct} onChange={(v) => update({ pictureZoom: v })} />
+              )}
+            </>
+          )}
+          {s.mode === 'design' && (
+          <>
           <Field label="Start from a style" hint="Sets colours and layout. Your texts and picture stay.">
             <div className="row">
               <button type="button" className="btn" onClick={() => onPreset('simple')}>
@@ -216,17 +259,7 @@ export function BackPanel({
                 </button>
               )}
             </div>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) onImage(f);
-                e.target.value = '';
-              }}
-            />
+
             {hasImage && (
               <>
                 <Toggle label="Fill the whole back" checked={s.imageFill} onChange={(v) => update({ imageFill: v })} />
@@ -291,6 +324,8 @@ export function BackPanel({
               </div>
             </Field>
           </details>
+          </>
+          )}
         </>
       )}
     </>
