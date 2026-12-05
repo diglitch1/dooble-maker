@@ -35,7 +35,7 @@ export function simpleBack(): BackSettings {
     edgeCount: 12,
     sparkles: false,
     sparkleColor: '#ffffff',
-    text: 'Dooble Maker',
+    text: 'dooble maker',
     textColor: '#ffffff',
     font: 'fredoka',
     textSize: 0.13,
@@ -109,7 +109,7 @@ export function defaultSettings(): Settings {
     back: simpleBack(),
     cover: {
       enabled: false,
-      title: 'Dooble Maker',
+      title: 'dooble maker',
       subtitle: 'Spot the match!',
       bg: '#3b5bdb',
       ink: '#ffffff',

@@ -415,7 +415,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="app__header">
-        <h1>Dooble Maker</h1>
+        <h1>dooble maker</h1>
         <p className="app__tagline">Your own spot-the-match card game: every two cards share exactly one picture. Everything stays in your browser.</p>
       </header>
 
@@ -522,7 +522,7 @@ export default function App() {
           onNext={() => step(1)}
         />
       )}
-      <footer className="app__footer">Dooble Maker. Free, and your pictures never leave this browser.</footer>
+      <footer className="app__footer">dooble maker. Free, and your pictures never leave this browser.</footer>
     </div>
   );
 }

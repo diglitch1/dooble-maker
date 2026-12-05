@@ -232,9 +232,9 @@ export async function buildPdf(input: PdfInput, onProgress?: (done: number, tota
   const l = sheetLayout(o);
   if (l.perSheet === 0) throw new Error('The card is bigger than the paper. Pick a smaller card or larger paper.');
   const doc = await PDFDocument.create();
-  doc.setTitle(s.cover.title || 'Dooble Maker');
-  doc.setCreator('Dooble Maker');
-  doc.setProducer('Dooble Maker (pdf-lib)');
+  doc.setTitle(s.cover.title || 'dooble maker');
+  doc.setCreator('dooble maker');
+  doc.setProducer('dooble maker (pdf-lib)');
 
   const duplex = s.back.enabled && input.back != null;
   const keepFront = !duplex || s.print.pages !== 'backs';
