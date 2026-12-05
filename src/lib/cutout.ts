@@ -202,33 +202,21 @@ export function coverage(img: RGBAImage): number {
 }
 
 /**
- * Low-res collision mask. A mask cell is set if any pixel in its block has ink,
- * then grown by one cell so thin strokes are never missed.
+ * Low-res collision mask. A mask cell is set if any clearly visible pixel (alpha > 96)
+ * in its block has ink, so thin strokes always count but faint halos do not.
+ * The packer adds the picture spacing on top, so no extra growing is needed here.
  */
-export function alphaMask(img: RGBAImage, maxSize = 48): Mask {
+export function alphaMask(img: RGBAImage, maxSize = 64): Mask {
   const { data, width, height } = img;
   const scale = Math.min(1, maxSize / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
-  const raw = new Uint8Array(w * h);
+  const out = new Uint8Array(w * h);
   for (let y = 0; y < height; y++) {
     const my = Math.min(h - 1, Math.floor((y / height) * h));
     for (let x = 0; x < width; x++) {
-      if (data[(y * width + x) * 4 + 3] > 40) {
-        raw[my * w + Math.min(w - 1, Math.floor((x / width) * w))] = 1;
-      }
+      if (data[(y * width + x) * 4 + 3] > 96) out[my * w + Math.min(w - 1, Math.floor((x / width) * w))] = 1;
     }
   }
-  const out = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      if (!raw[y * w + x]) continue;
-      for (let dy = -1; dy <= 1; dy++)
-        for (let dx = -1; dx <= 1; dx++) {
-          const xx = x + dx;
-          const yy = y + dy;
-          if (xx >= 0 && yy >= 0 && xx < w && yy < h) out[yy * w + xx] = 1;
-        }
-    }
   return { w, h, data: out };
 }

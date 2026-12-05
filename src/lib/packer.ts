@@ -102,7 +102,7 @@ class Grid {
   }
 }
 
-function baseGrid(n: number, shape: CardShape, margin: number): Grid {
+export function baseGrid(n: number, shape: CardShape, margin: number): Grid {
   const g = new Grid(n);
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
@@ -153,7 +153,7 @@ function fits(blocked: Grid, item: PackItem, p: Omit<Placement, 'item'>): boolea
 }
 
 /** Blocked = outside the card + every placed picture grown by the spacing. */
-function buildBlocked(base: Grid, items: PackItem[], placed: Placement[], spacingCells: number): Grid {
+export function buildBlocked(base: Grid, items: PackItem[], placed: Placement[], spacingCells: number): Grid {
   const n = base.n;
   const occ = new Uint8Array(n * n);
   for (const p of placed) {
@@ -199,12 +199,13 @@ export function packCard(items: PackItem[], opts: PackOptions, rand: () => numbe
   const boxes = items.map((it, i) => baseBox(it, factors[i]));
   const order = [...items.keys()].sort((a, b) => boxes[b].w * boxes[b].h - boxes[a].w * boxes[a].h);
 
-  // Start where the ink would fill ~55% of the usable area, then shrink until it fits.
+  // First guess: ink filling ~55% of the usable area. Then binary-search the biggest
+  // scale where everything fits (a few random attempts per scale).
   const ink = items.reduce((sum, it, i) => sum + boxes[i].w * boxes[i].h * Math.max(0.35, it.coverage), 0);
-  let scale = Math.sqrt((0.55 * shapeArea(opts.shape, opts.margin)) / ink);
+  const guess = Math.sqrt((0.55 * shapeArea(opts.shape, opts.margin)) / ink);
   // Never let a picture be wider than the card.
   const widest = Math.max(...boxes.map((b) => Math.max(b.w, b.h)));
-  scale = Math.min(scale, 0.9 / widest);
+  const cap = 0.95 / widest;
 
   const usable = 1 - 2 * opts.margin;
   const tryPlaceAll = (s: number): Placement[] | null => {
@@ -214,17 +215,24 @@ export function packCard(items: PackItem[], opts: PackOptions, rand: () => numbe
       const w = boxes[idx].w * s;
       const h = boxes[idx].h * s;
       let best: Placement | null = null;
-      let bestScore = Infinity;
+      let bestScore = -Infinity;
       let found = 0;
-      for (let t = 0; t < 320 && found < 8; t++) {
+      for (let t = 0; t < 400 && found < 10; t++) {
         const cx = opts.margin + rand() * usable;
         const cy = opts.margin + rand() * usable;
         if (blocked.cells[Math.min(n - 1, Math.floor(cy * n)) * n + Math.min(n - 1, Math.floor(cx * n))]) continue;
         const cand = { item: idx, cx, cy, w, h, rot: randomRotation(opts.rotation, rand) };
         if (!fits(blocked, items[idx], cand)) continue;
         found++;
-        const score = Math.hypot(cx - 0.5, cy - 0.5) + rand() * 0.18;
-        if (score < bestScore) {
+        // Prefer snug spots: count what a slightly bigger copy would bump into.
+        // Snug placement leaves the free space in one piece for the next pictures.
+        let contact = 0;
+        forEachCell(n, items[idx], cx, cy, w * 1.18, h * 1.18, cand.rot, (i) => {
+          if (i < 0 || blocked.cells[i]) contact++;
+          return true;
+        });
+        const score = contact / (w * h * n * n) + rand() * 0.06;
+        if (score > bestScore) {
           bestScore = score;
           best = cand;
         }
@@ -235,37 +243,66 @@ export function packCard(items: PackItem[], opts: PackOptions, rand: () => numbe
     }
     return placed;
   };
+  const attempt = (s: number) => tryPlaceAll(s) ?? tryPlaceAll(s) ?? tryPlaceAll(s);
 
+  let lo = 0;
+  let hi = Math.min(cap, guess * 1.5);
   let placed: Placement[] | null = null;
-  for (let attempt = 0; attempt < 60 && !placed; attempt++) {
-    placed = tryPlaceAll(scale);
-    if (!placed) scale *= 0.93;
+  let scale = 0;
+  // Make sure some scale works at all.
+  for (let s = Math.min(cap, guess); s > 1e-3 && !placed; s *= 0.8) {
+    placed = attempt(s);
+    if (placed) {
+      lo = s;
+      scale = s;
+    }
   }
   if (!placed) return [];
+  for (let k = 0; k < 6 && hi - lo > lo * 0.02; k++) {
+    const mid = (lo + hi) / 2;
+    const p = attempt(mid);
+    if (p) {
+      placed = p;
+      lo = scale = mid;
+    } else hi = mid;
+  }
 
-  // Grow pass: let each picture expand (and nudge) into free space, up to 45% bigger.
-  for (let round = 0; round < 2; round++) {
-    for (const k of shuffle([...placed.keys()])) {
+  // Grow pass, round-robin: every picture grows 4% in turn (nudging, or jumping to a
+  // roomier spot if stuck) until nothing can grow. Keeps the size balance, fills holes.
+  const limit = placed.map((p) => p.w * 2.2);
+  const stuck = new Set<number>();
+  for (let iter = 0; iter < 30 && stuck.size < placed.length; iter++) {
+    for (const k of placed.keys()) {
+      if (stuck.has(k)) continue;
       const p = placed[k];
-      const others = placed.filter((_, i) => i !== k);
-      const blocked = buildBlocked(base, items, others, spacingCells);
-      const limitW = boxes[p.item].w * scale * 1.45;
-      let grown = true;
-      while (grown && p.w * 1.05 <= limitW) {
-        grown = false;
-        const w = p.w * 1.05;
-        const h = p.h * 1.05;
-        const tries = [{ cx: p.cx, cy: p.cy }];
-        for (let t = 0; t < 10; t++) tries.push({ cx: p.cx + (rand() - 0.5) * 0.04, cy: p.cy + (rand() - 0.5) * 0.04 });
-        for (const pos of tries) {
-          const cand = { ...p, ...pos, w, h };
-          if (fits(blocked, items[p.item], cand)) {
-            Object.assign(p, cand);
-            grown = true;
-            break;
-          }
+      if (p.w * 1.04 > limit[k]) {
+        stuck.add(k);
+        continue;
+      }
+      const blocked = buildBlocked(base, items, placed.filter((_, i) => i !== k), spacingCells);
+      const w = p.w * 1.04;
+      const h = p.h * 1.04;
+      const nudge = () => ({
+        cx: p.cx + (rand() - 0.5) * 0.05,
+        cy: p.cy + (rand() - 0.5) * 0.05,
+        rot: opts.rotation === 'free' ? p.rot + (rand() - 0.5) * 0.5 : opts.rotation === 'tilt' ? Math.max(-0.35, Math.min(0.35, p.rot + (rand() - 0.5) * 0.2)) : 0,
+      });
+      const jump = () => ({
+        cx: opts.margin + rand() * usable,
+        cy: opts.margin + rand() * usable,
+        rot: randomRotation(opts.rotation, rand),
+      });
+      let grown = false;
+      for (let t = 0; t < 140 && !grown; t++) {
+        const pos = t === 0 ? { cx: p.cx, cy: p.cy, rot: p.rot } : t < 20 ? nudge() : jump();
+        if (blocked.cells[Math.min(n - 1, Math.max(0, Math.floor(pos.cy * n))) * n + Math.min(n - 1, Math.max(0, Math.floor(pos.cx * n)))]) continue;
+        const cand = { ...p, ...pos, w, h };
+        if (fits(blocked, items[p.item], cand)) {
+          Object.assign(p, cand);
+          grown = true;
         }
       }
+      if (!grown) stuck.add(k);
     }
   }
   return placed;
