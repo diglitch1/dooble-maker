@@ -26,8 +26,10 @@ to it.
   how many more you need. Too many? The spare ones are marked so you can choose.
 - **Card front:** round, rounded square or square, any size in mm, card colour, border,
   and an optional sticker edge around every picture.
-- **Card back:** colour, patterns (dots, stripes, checker, rings, sunburst, or your own
-  pictures), an uploaded picture or logo, and text with font, size and position.
+- **Card back:** start from the *Simple* or *Party* style, then change anything: colour,
+  patterns, a frame around the edge, an optional centre picture (for example a portrait
+  you drew) with its background removed and a soft circle behind it, your own pictures
+  packed around it, sparkles, and a title with outline plus two subtitle lines.
 - **Cover page** with title, subtitle, colours and a collage of your pictures, and an
   editable "How to play" page on its back.
 - **Print-ready PDF.** A4, A3, A5 or Letter. Fronts and backs are interleaved for duplex
