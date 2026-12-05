@@ -1,4 +1,6 @@
-# Dooble Maker
+# dooble maker
+
+![Three example cards: any two share exactly one picture](docs/header.png)
 
 Make your own **spot-the-match card game** from your own pictures and print it at home.
 Every two cards share exactly one picture: whoever spots it first wins the round.
