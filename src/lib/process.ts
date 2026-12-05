@@ -164,7 +164,7 @@ export async function processSymbol(s: SymbolSource, o: ProcessOptions): Promise
     canvas: out,
     aspect: out.width / out.height,
     coverage: coverage(frgba),
-    mask: alphaMask(frgba, 48),
+    mask: alphaMask(frgba, 64),
     hasAlpha,
   };
 }
